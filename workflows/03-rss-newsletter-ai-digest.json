@@ -1,0 +1,210 @@
+{
+  "name": "03 - Daily RSS Newsletter AI Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03 · Daily RSS AI Digest\n1. Replace the RSS feed URL if desired (defaults to public Hacker News frontpage).\n2. Replace `REPLACE_WITH_YOUR_OPENAI_CREDENTIAL_ID`.\n3. Replace `REPLACE_WITH_SLACK_OR_DISCORD_WEBHOOK_URL` in the HTTP Request node.\n4. Static data tracks seen URLs across runs automatically (only when active).",
+        "height": 180,
+        "width": 380,
+        "color": 5
+      },
+      "id": "rss-setup-note",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "rss-schedule-trigger",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://hnrss.org/frontpage?count=15",
+        "options": {}
+      },
+      "id": "rss-feed-read",
+      "name": "RSS Feed Read",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        460,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const MAX_ITEMS = 10;\nconst MAX_HISTORY = 200;\nconst staticData = $getWorkflowStaticData('global');\nconst seen = Array.isArray(staticData.seenUrls) ? staticData.seenUrls : [];\nconst seenSet = new Set(seen);\nconst runSeen = new Set();\nconst fresh = [];\n\nfor (const item of $input.all()) {\n  const data = item.json || {};\n  const url = String(data.link || data.guid || data.id || '').trim();\n  const title = String(data.title || '').trim().replace(/\\s+/g, ' ');\n  if (!url || !title) continue;\n  if (seenSet.has(url) || runSeen.has(url)) continue;\n  runSeen.add(url);\n  const snippet = String(data.contentSnippet || data.content || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 220);\n  fresh.push({\n    title,\n    url,\n    pub_date: String(data.isoDate || data.pubDate || '').trim(),\n    snippet\n  });\n  if (fresh.length >= MAX_ITEMS) break;\n}\n\nif (fresh.length === 0) {\n  return [];\n}\n\nstaticData.seenUrls = [...fresh.map((i) => i.url), ...seen].slice(0, MAX_HISTORY);\n\nconst articlesText = fresh\n  .map((item, idx) => `${idx + 1}. ${item.title}\\n   URL: ${item.url}\\n   Snippet: ${item.snippet || 'N/A'}`)\n  .join('\\n\\n');\n\nreturn [{\n  json: {\n    run_date: new Date().toISOString().slice(0, 10),\n    item_count: fresh.length,\n    articles_text: articlesText\n  }\n}];"
+      },
+      "id": "rss-dedupe-limit",
+      "name": "Deduplicate & Limit Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o-mini",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a concise tech & automation briefing editor. Summarize the provided feed items into EXACTLY 5 bullet points. Each bullet should start with a short bold topic headline, explain why it matters in 1 crisp sentence, and include the exact source URL in parentheses. Keep total output under 220 words. Plain text/Slack mrkdwn only."
+            },
+            {
+              "role": "user",
+              "content": "=Date: {{ $json.run_date }}\nItems ({{ $json.item_count }}):\n\n{{ $json.articles_text }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "rss-openai-digest",
+      "name": "OpenAI 5-Bullet Digest",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [
+        940,
+        320
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API (Placeholder)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Deduplicate & Limit Items').first().json;\nconst digest = String($input.first().json.message?.content || $input.first().json.text || '').trim();\nconst header = `*Daily RSS Digest — ${meta.run_date}* (${meta.item_count} new items)`;\n\nreturn [{\n  json: {\n    text: `${header}\\n\\n${digest}`\n  }\n}];"
+      },
+      "id": "rss-format-payload",
+      "name": "Format Webhook Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "REPLACE_WITH_SLACK_OR_DISCORD_WEBHOOK_URL",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "rss-http-push",
+      "name": "Post Digest Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Feed Read": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate & Limit Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate & Limit Items": {
+      "main": [
+        [
+          {
+            "node": "OpenAI 5-Bullet Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI 5-Bullet Digest": {
+      "main": [
+        [
+          {
+            "node": "Format Webhook Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Webhook Payload": {
+      "main": [
+        [
+          {
+            "node": "Post Digest Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "oss-v1-rss-digest",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "rss-digest"
+    },
+    {
+      "name": "openai"
+    }
+  ]
+}

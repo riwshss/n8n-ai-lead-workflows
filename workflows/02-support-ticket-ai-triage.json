@@ -1,0 +1,281 @@
+{
+  "name": "02 - Support Ticket AI Triage & Draft Reply",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 02 · Support Ticket AI Triage\n1. Replace OpenAI, Slack, and Google Sheets credential placeholders.\n2. Replace `REPLACE_WITH_SLACK_CHANNEL_ID` and `REPLACE_WITH_GOOGLE_SPREADSHEET_ID`.\n3. Ensure your sheet tab is named `Tickets` with matching column headers.\n4. Test with `sample-payloads/support-ticket.json`.",
+        "height": 180,
+        "width": 360,
+        "color": 5
+      },
+      "id": "ticket-setup-note",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-ticket-triage",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "ticket-webhook-intake",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        320
+      ],
+      "webhookId": "oss-support-ticket-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.body || $input.first().json;\nconst ticketId = String(raw.ticket_id || raw.id || `TKT-${Date.now()}`).trim();\nconst customerName = String(raw.customer_name || raw.name || 'Customer').trim().replace(/\\s+/g, ' ');\nconst customerEmail = String(raw.customer_email || raw.email || '').trim().toLowerCase();\nconst subject = String(raw.subject || '(No subject)').trim().replace(/\\s+/g, ' ');\nconst body = String(raw.message || raw.body || raw.description || '').trim();\nconst planTier = String(raw.plan_tier || 'free').trim().toLowerCase();\nconst channel = String(raw.channel || 'email').trim().toLowerCase();\n\nreturn [{\n  json: {\n    ticket_id: ticketId,\n    customer_name: customerName,\n    customer_email: customerEmail,\n    subject,\n    body,\n    plan_tier: planTier,\n    channel,\n    received_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "ticket-normalize",
+      "name": "Normalize Ticket Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o-mini",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a SaaS customer support triage assistant. Respond ONLY with valid raw JSON (no markdown fences, no commentary) using these exact keys: category (billing, bug, feature, or account), urgency (urgent, normal, or low), summary (max 20 words), draft_reply (concise, polite English response asking only for essential details if missing; max 70 words; never invent refund approvals or ETAs)."
+            },
+            {
+              "role": "user",
+              "content": "=Ticket ID: {{ $json.ticket_id }}\nCustomer: {{ $json.customer_name }} ({{ $json.customer_email }})\nPlan: {{ $json.plan_tier }}\nChannel: {{ $json.channel }}\nSubject: {{ $json.subject }}\nMessage: {{ $json.body }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "ticket-openai-triage",
+      "name": "OpenAI Ticket Triage",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [
+        700,
+        320
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API (Placeholder)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const normalized = $('Normalize Ticket Data').first().json;\nlet aiRaw = $input.first().json.message?.content || $input.first().json.text || '{}';\naiRaw = String(aiRaw).trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '');\n\nlet parsed = {\n  category: 'account',\n  urgency: 'normal',\n  summary: 'Manual support triage required',\n  draft_reply: 'Thanks for reaching out. We have received your message and are reviewing the details. We will follow up shortly with next steps.'\n};\nlet parseError = false;\ntry {\n  const obj = JSON.parse(aiRaw);\n  if (obj && typeof obj === 'object') {\n    parsed = { ...parsed, ...obj };\n  }\n} catch (_err) {\n  parseError = true;\n}\n\nconst allowedCategories = new Set(['billing', 'bug', 'feature', 'account']);\nconst allowedUrgency = new Set(['urgent', 'normal', 'low']);\nconst category = String(parsed.category || 'account').trim().toLowerCase();\nconst urgency = String(parsed.urgency || 'normal').trim().toLowerCase();\n\nreturn [{\n  json: {\n    ...normalized,\n    category: allowedCategories.has(category) ? category : 'account',\n    urgency: allowedUrgency.has(urgency) ? urgency : 'normal',\n    ai_summary: String(parsed.summary || '').trim(),\n    draft_reply: String(parsed.draft_reply || '').trim(),\n    ai_parse_fallback: parseError\n  }\n}];"
+      },
+      "id": "ticket-parse-ai",
+      "name": "Parse Triage Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-urgent-ticket",
+              "leftValue": "={{ $json.urgency }}",
+              "rightValue": "urgent",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "ticket-if-urgent",
+      "name": "Is Urgent Ticket?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=*Urgent Support Ticket Escalation*\n• Ticket: `{{ $json.ticket_id }}` ({{ $json.plan_tier }})\n• Customer: {{ $json.customer_name }} <{{ $json.customer_email }}>\n• Category: `{{ $json.category }}`\n• Subject: {{ $json.subject }}\n• Summary: {{ $json.ai_summary }}\n• Draft Reply: {{ $json.draft_reply }}",
+        "otherOptions": {}
+      },
+      "id": "ticket-slack-alert",
+      "name": "Slack Urgent Escalation",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        140
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack Bot Token (Placeholder)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Tickets",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Received At": "={{ $json.received_at }}",
+            "Ticket ID": "={{ $json.ticket_id }}",
+            "Customer Name": "={{ $json.customer_name }}",
+            "Customer Email": "={{ $json.customer_email }}",
+            "Plan Tier": "={{ $json.plan_tier }}",
+            "Category": "={{ $json.category }}",
+            "Urgency": "={{ $json.urgency }}",
+            "Subject": "={{ $json.subject }}",
+            "AI Summary": "={{ $json.ai_summary }}",
+            "Draft Reply": "={{ $json.draft_reply }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "ticket-sheets-log",
+      "name": "Log Ticket to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        1440,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2 (Placeholder)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Ticket Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Ticket Data": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Ticket Triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Ticket Triage": {
+      "main": [
+        [
+          {
+            "node": "Parse Triage Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Triage Output": {
+      "main": [
+        [
+          {
+            "node": "Is Urgent Ticket?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Ticket to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Urgent Ticket?": {
+      "main": [
+        [
+          {
+            "node": "Slack Urgent Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "oss-v1-ticket-triage",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "support-triage"
+    },
+    {
+      "name": "openai"
+    }
+  ]
+}

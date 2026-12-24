@@ -1,0 +1,8 @@
+{
+  "full_name": "Jordan Patel",
+  "email": "jordan.patel@northbridge-ops.example",
+  "phone": "+1 (415) 555-0194",
+  "company": "Northbridge Ops",
+  "source": "website_form",
+  "message": "We need an n8n workflow that classifies inbound Typeform leads, enriches them with GPT, pings Slack for urgent deals, and logs every lead into Google Sheets. Looking to deploy this week."
+}

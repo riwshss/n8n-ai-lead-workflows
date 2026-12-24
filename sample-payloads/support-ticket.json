@@ -1,0 +1,9 @@
+{
+  "ticket_id": "TKT-2048",
+  "customer_name": "Morgan Rivera",
+  "customer_email": "morgan.rivera@harborstack.example",
+  "plan_tier": "pro",
+  "channel": "email",
+  "subject": "Double charge on December renewal invoice",
+  "message": "Hi team, our card was charged twice for our Pro workspace renewal about 20 minutes ago. Could you verify the duplicate charge and confirm which invoice ID we should keep for accounting?"
+}

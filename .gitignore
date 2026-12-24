@@ -1,0 +1,6 @@
+.env
+.env.*
+*.local.json
+*.bak
+.DS_Store
+Thumbs.db
