@@ -1,3 +1,12 @@
+<p align="center"><img src="./assets/hero-banner.png" alt="n8n AI Lead &amp; Ops Workflows — 3-in-1 Starter Pack" width="100%" /></p>
+
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10B981?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/n8n-Import--Ready%20JSON-F97316?style=flat-square" alt="n8n: Import-Ready JSON" />
+  <img src="https://img.shields.io/badge/Secrets-Zero%20Hardcoded-0EA5E9?style=flat-square" alt="Secrets: Zero Hardcoded" />
+  <img src="https://img.shields.io/badge/Model-gpt--4o--mini%20(Swappable)-64748B?style=flat-square" alt="Model: gpt-4o-mini (Swappable)" />
+</p>
+
 # n8n AI Lead & Ops Workflows (3-in-1 Starter Pack)
 
 Three clean, ready-to-import **n8n** workflow JSON templates for B2B lead routing, support ticket triage, and daily RSS AI digests. Built with strict JSON parsing, safe fallbacks, and zero hardcoded credentials.
